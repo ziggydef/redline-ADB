@@ -1,0 +1,1 @@
+fn main(){redline_adb_lib::run();}
