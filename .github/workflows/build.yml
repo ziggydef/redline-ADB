@@ -15,6 +15,31 @@ jobs:
       - name: Install Linux dependencies
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev patchelf
       - run: npm install
+      - name: Generate application icon
+        run: |
+          mkdir -p src-tauri/icons
+          python3 - <<'PY'
+          import struct, zlib
+          w = h = 64
+          raw = bytearray()
+          for y in range(h):
+              raw.append(0)
+              for x in range(w):
+                  edge = x < 5 or y < 5 or x >= 59 or y >= 59
+                  # Stylized red R mark on a near-black field.
+                  r,g,b = (245,48,70) if edge else (12,13,18)
+                  stem = 15 <= x <= 22 and 15 <= y <= 49
+                  top = 15 <= y <= 21 and 15 <= x <= 43
+                  bowl = 37 <= x <= 44 and 21 <= y <= 34
+                  leg = 25 <= y <= 31 and 22 <= x <= 37 or 31 <= y <= 38 and 29 <= x <= 36 or 38 <= y <= 49 and 36 <= x <= 43
+                  if stem or top or bowl or leg:
+                      r,g,b = (255,65,86)
+                  raw.extend((r,g,b,255))
+          def chunk(t, d):
+              return struct.pack(">I",len(d))+t+d+struct.pack(">I",zlib.crc32(t+d)&0xffffffff)
+          png=b"\\x89PNG\\r\\n\\x1a\\n"+chunk(b"IHDR",struct.pack(">2I5B",w,h,8,6,0,0,0))+chunk(b"IDAT",zlib.compress(bytes(raw),9))+chunk(b"IEND",b"")
+          open("src-tauri/icons/icon.png","wb").write(png)
+          PY
       - run: npm run tauri build
       - uses: actions/upload-artifact@v4
         with:
