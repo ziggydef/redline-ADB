@@ -1,13 +1,23 @@
 use serde::Serialize;
 use std::process::Command;
+use std::path::PathBuf;
+
+fn adb_binary()->PathBuf{
+ let mut candidates:Vec<PathBuf>=Vec::new();
+ if let Ok(p)=std::env::var("REDLINE_ADB_PATH"){candidates.push(PathBuf::from(p));}
+ if let Some(path)=std::env::var_os("PATH"){for dir in std::env::split_paths(&path){candidates.push(dir.join("adb"));}}
+ candidates.extend([PathBuf::from("/usr/bin/adb"),PathBuf::from("/usr/local/bin/adb"),PathBuf::from("/snap/bin/adb")]);
+ if let Ok(home)=std::env::var("HOME"){candidates.push(PathBuf::from(&home).join("Android/Sdk/platform-tools/adb"));candidates.push(PathBuf::from(&home).join("Android/sdk/platform-tools/adb"));}
+ candidates.into_iter().find(|p|p.is_file()).unwrap_or_else(||PathBuf::from("adb"))
+}
 
 #[derive(Serialize,Clone)]
 struct Device { serial:String, state:String, model:String, product:String }
 
 fn adb(args:&[&str], serial:Option<&str>)->Result<String,String>{
- let mut c=Command::new("adb");
+ let bin=adb_binary(); let mut c=Command::new(&bin);
  if let Some(s)=serial { c.args(["-s",s]); }
- let out=c.args(args).output().map_err(|e|format!("Cannot start adb: {e}. Install Android platform-tools."))?;
+ let out=c.args(args).output().map_err(|e|format!("Cannot start ADB at {}: {e}. Install Android platform-tools (adb) or set REDLINE_ADB_PATH.",bin.display()))?;
  if !out.status.success(){return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());}
  Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
@@ -58,7 +68,7 @@ fn device_action(serial:String,action:String)->Result<String,String>{
  match action.as_str(){
   "reboot"=>adb(&["reboot"],Some(&serial)),
   "reboot-recovery"=>adb(&["reboot","recovery"],Some(&serial)),
-  "screenshot"=>adb(&["shell","screencap","-p","/sdcard/redline-screenshot.png"],Some(&serial)),
+  "screenshot"=>{let out=Command::new(adb_binary()).args(["-s",&serial,"exec-out","screencap","-p"]).output().map_err(|e|format!("Cannot capture screenshot: {e}"))?;if !out.status.success(){return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());}let path=std::env::temp_dir().join(format!("redline-{}-screenshot.png",serial.replace(|c:char|!c.is_ascii_alphanumeric(),"_")));std::fs::write(&path,out.stdout).map_err(|e|format!("Cannot save screenshot: {e}"))?;Ok(format!("Screenshot saved to: {}",path.display()))},
   "battery"=>adb(&["shell","dumpsys","battery"],Some(&serial)),
   "processes"=>adb(&["shell","ps","-A"],Some(&serial)),
   "activities"=>adb(&["shell","dumpsys","activity","activities"],Some(&serial)),
@@ -71,7 +81,7 @@ fn capture_logcat(serial:String,lines:u32)->Result<String,String>{let n=lines.cl
 #[tauri::command]
 fn diagnostic(serial:String,command:String)->Result<String,String>{
  let c=command.trim();
- let allowed=["getprop","df -h","df -h /data","free","uptime","date","id","whoami","wm size","wm density","dumpsys battery","dumpsys meminfo","pm list packages","pm list packages -3","pm list packages -s","pm list permissions","cat /proc/meminfo","cat /proc/cpuinfo","ps -A","ip addr","ip route","settings list system","settings list secure","settings list global","dumpsys activity","dumpsys window","dumpsys connectivity","dumpsys wifi","dumpsys package","cmd package list packages -f","cmd package list features","cmd overlay list","service list","getprop ro.build.fingerprint","getprop ro.product.cpu.abi","getprop ro.hardware","getprop ro.bootloader","getprop ro.build.version.security_patch","getprop persist.sys.locale","getprop ro.sf.lcd_density","wm size","wm density","dumpsys power","dumpsys thermalservice","dumpsys diskstats","dumpsys sensorservice","dumpsys usb","dumpsys input","dumpsys notification","dumpsys jobscheduler","dumpsys alarm"];
+ let allowed=["getprop","df -h","df -h /data","free","uptime","date","id","whoami","wm size","wm density","dumpsys battery","dumpsys meminfo","pm list packages","pm list packages -3","pm list packages -s","pm list permissions","cat /proc/meminfo","cat /proc/cpuinfo","ps -A","ip addr","ip route","settings list system","settings list secure","settings list global","dumpsys activity","dumpsys window","dumpsys connectivity","dumpsys wifi","dumpsys package","cmd package list packages -f","cmd package list features","cmd overlay list","service list","getprop ro.build.fingerprint","getprop ro.product.cpu.abi","getprop ro.hardware","getprop ro.bootloader","getprop ro.build.version.security_patch","getprop persist.sys.locale","getprop ro.sf.lcd_density","getprop ro.product.brand","getprop ro.product.device","getprop ro.product.board","getprop ro.product.cpu.abilist","getprop ro.build.version.release_or_codename","getprop ro.build.version.incremental","getprop ro.build.version.sdk","getprop ro.build.version.security_patch","getprop ro.boot.verifiedbootstate","getprop ro.boot.flash.locked","wm size","wm density","dumpsys power","dumpsys thermalservice","dumpsys diskstats","dumpsys sensorservice","dumpsys usb","dumpsys input","dumpsys notification","dumpsys jobscheduler","dumpsys alarm"];
  if !allowed.contains(&c){return Err("This command is not in the built-in read-only catalog. Use the curated command list.".into());}
  let parts:Vec<&str>=c.split_whitespace().collect();let mut args=vec!["shell"];args.extend(parts);adb(&args,Some(&serial))
 }
