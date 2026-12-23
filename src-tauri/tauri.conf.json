@@ -33,6 +33,9 @@
     ],
     "category": "Utility",
     "shortDescription": "Android device workstation",
-    "longDescription": "A visual ADB workstation for Linux."
+    "longDescription": "A visual ADB workstation for Linux.",
+    "icon": [
+      "icons/icon.png"
+    ]
   }
 }
